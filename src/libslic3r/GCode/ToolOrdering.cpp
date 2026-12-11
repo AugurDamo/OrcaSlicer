@@ -3352,6 +3352,24 @@ void ToolOrdering::assign_custom_gcodes(const Print &print)
 	if (custom_gcode_per_print_z.gcodes.empty())
 		return;
 
+    // A nozzle change pauses after the layer at its print_z, where the layers sliced for the new nozzle start,
+    // so it goes before the first layer above it.
+    {
+        auto &gcodes = custom_gcode_per_print_z.gcodes;
+        for (CustomGCode::Item &item : gcodes)
+            if (item.type == CustomGCode::NozzleChange) {
+                auto it = std::upper_bound(m_layer_tools.begin(), m_layer_tools.end(), item.print_z + EPSILON,
+                                           [](coordf_t z, const LayerTools &lt) { return z < lt.print_z; });
+                // A change above the last layer has nothing left to print.
+                item.print_z = it == m_layer_tools.end() ? std::numeric_limits<coordf_t>::max() : it->print_z;
+            }
+        gcodes.erase(std::remove_if(gcodes.begin(), gcodes.end(), [](const CustomGCode::Item &item) {
+            return item.print_z == std::numeric_limits<coordf_t>::max(); }), gcodes.end());
+        std::stable_sort(gcodes.begin(), gcodes.end());
+        if (gcodes.empty())
+            return;
+    }
+
     // BBS
 	auto 						num_filaments = unsigned(print.config().filament_diameter.size());
 	CustomGCode::Mode 			mode          =

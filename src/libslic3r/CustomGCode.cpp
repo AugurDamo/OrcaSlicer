@@ -19,7 +19,8 @@ void Item::from_json(const nlohmann::json& j) {
         {"ToolChange",ToolChange},
         {"Template",Template},
         {"Custom",Custom},
-        {"Unknown",Unknown} };
+        {"Unknown",Unknown},
+        {"NozzleChange",NozzleChange} };
     type = Unknown;
     if (str2type.find(type_str) != str2type.end())
         type = str2type[type_str];
@@ -28,6 +29,12 @@ void Item::from_json(const nlohmann::json& j) {
     j.at("extruder").get_to(extruder);
     if(j.contains("extra"))
         j.at("extra").get_to(extra);
+    if (j.contains("nozzle_diameter"))
+        j.at("nozzle_diameter").get_to(nozzle_diameter);
+    if (j.contains("process"))
+        j.at("process").get_to(process);
+    if (j.contains("settings"))
+        j.at("settings").get_to(settings);
 }
 
 void Info::from_json(const nlohmann::json& j) {

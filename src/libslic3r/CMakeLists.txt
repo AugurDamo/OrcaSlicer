@@ -389,6 +389,8 @@ set(lisbslic3r_sources
     MutablePriorityQueue.hpp
     NormalUtils.cpp
     NormalUtils.hpp
+    NozzleChanges.cpp
+    NozzleChanges.hpp
     NSVGUtils.cpp
     NSVGUtils.hpp
     ObjColorUtils.cpp

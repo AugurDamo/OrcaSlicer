@@ -1,0 +1,27 @@
+#pragma once
+
+#include <string>
+
+namespace Slic3r {
+
+class DynamicPrintConfig;
+class Model;
+namespace CustomGCode { struct Info; }
+
+// A nozzle change (CustomGCode::NozzleChange) swaps the nozzle of a single hotend by hand between two layers:
+// the print pauses after the layer at the item's print_z, and every layer above it, up to the next nozzle
+// change, is sliced for that nozzle and the process settings stored with the item.
+
+// The settings of a process preset that a nozzle change applies to its layers, as "key = value" lines:
+// the per-region settings and layer_height. A region line width of 0 takes the preset's default line width.
+std::string nozzle_change_settings(const DynamicPrintConfig &process_config);
+
+bool has_nozzle_changes(const CustomGCode::Info &custom_gcodes);
+
+// Turns the current plate's nozzle changes into height ranges of every object of `model`. A range carries the
+// nozzle diameter and the settings that differ from `full_config`; a height range modifier of the object wins
+// over them where the two overlap. The layer heights are fitted so that every nozzle change falls on a layer
+// boundary, where the print pauses for the swap.
+void apply_nozzle_changes(Model &model, const DynamicPrintConfig &full_config);
+
+} // namespace Slic3r
