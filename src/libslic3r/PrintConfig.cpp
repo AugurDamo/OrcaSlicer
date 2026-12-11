@@ -145,6 +145,12 @@ size_t get_extruder_index(const GCodeConfig& config, unsigned int filament_id)
     return 0;
 }
 
+double nozzle_diameter_for_region(const PrintConfig& config, const PrintRegionConfig& region_config, int filament_id, bool is_bbl_printer)
+{
+    return region_config.range_nozzle_diameter.value > 0. ? region_config.range_nozzle_diameter.value :
+                                                            nozzle_diameter_for_filament(config, filament_id, is_bbl_printer);
+}
+
 double nozzle_diameter_for_filament(const PrintConfig& config, int filament_id, bool is_bbl_printer)
 {
     int extruder = filament_id;
@@ -1603,6 +1609,16 @@ void PrintConfigDef::init_fff_params()
                      "Place solid floors and walls in the print settings below the band; the slicer adds top solid layers on the last normal layer before the band.");
     def->mode = comSimple;
     def->set_default_value(new ConfigOptionBool(false));
+
+    // Set only on the height ranges a nozzle change on the layer slider generates (see NozzleChanges.cpp):
+    // the nozzle a manual swap put on the single hotend for those layers, in place of the printer's.
+    def = this->add("range_nozzle_diameter", coFloat);
+    def->label = L("Nozzle diameter");
+    def->tooltip = L("Diameter of the nozzle printing these layers after a nozzle change. 0 uses the printer's nozzle.");
+    def->sidetext = L("mm");
+    def->min = 0;
+    def->mode = comDevelop;
+    def->set_default_value(new ConfigOptionFloat(0.));
 
     def = this->add("range_spiral_mode_smooth", coBool);
     def->label = L("Smooth Spiral");

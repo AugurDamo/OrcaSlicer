@@ -19,6 +19,10 @@ struct TickCode
     int         extruder = 0;
     std::string color;
     std::string extra;
+    // CustomGCode::NozzleChange only, as in CustomGCode::Item.
+    double      nozzle_diameter = 0.;
+    std::string process;
+    std::string settings;
 };
 
 class TickCodeInfo

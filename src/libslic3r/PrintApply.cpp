@@ -7,6 +7,7 @@
 #include "Point.hpp"
 #include "Polygon.hpp"
 #include "Print.hpp"
+#include "NozzleChanges.hpp"
 #include "BeltTransform.hpp"
 #include "FilamentMixer.hpp"
 #include "Slicing.hpp"
@@ -1354,8 +1355,16 @@ void Print::update_shrinkage_compensation(size_t num_extruders, std::vector<int>
         set_compensation(extruders.front());
 }
 
-Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_config, bool extruder_applied)
+Print::ApplyStatus Print::apply(const Model &model_in, DynamicPrintConfig new_full_config, bool extruder_applied)
 {
+    // Nozzle changes on the layer slider print their layers as height ranges do, so they are merged into the height
+    // ranges of a copy of the model, which keeps the IDs that apply() tracks the objects by.
+    std::unique_ptr<Model> model_with_nozzle_changes;
+    if (has_nozzle_changes(model_in.get_curr_plate_custom_gcodes())) {
+        model_with_nozzle_changes = std::make_unique<Model>(model_in);
+        apply_nozzle_changes(*model_with_nozzle_changes, new_full_config);
+    }
+    const Model &model = model_with_nozzle_changes ? *model_with_nozzle_changes : model_in;
 #ifdef _DEBUG
     check_model_ids_validity(model);
 #endif /* _DEBUG */

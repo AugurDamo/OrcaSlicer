@@ -710,7 +710,13 @@ json layer_gcode_json(const CustomGCode::Info& codes, const std::vector<double>&
         case CustomGCode::Template: code["type"] = "template"; break;
         case CustomGCode::ToolChange: code["type"] = "change_filament"; break;
         case CustomGCode::ColorChange: code["type"] = "color_change"; break;
+        case CustomGCode::NozzleChange: code["type"] = "nozzle_change"; break;
         default: code["type"] = "unknown"; break;
+        }
+        if (item.type == CustomGCode::NozzleChange) {
+            code["nozzle_diameter"] = item.nozzle_diameter;
+            if (!item.process.empty())
+                code["process"] = item.process;
         }
         if (change && item.extruder > 0)
             code["filament"] = item.extruder;
@@ -932,6 +938,7 @@ const char* custom_gcode_type_name(CustomGCode::Type type)
     case CustomGCode::Template: return "template";
     case CustomGCode::ToolChange: return "change_filament";
     case CustomGCode::ColorChange: return "color_change";
+    case CustomGCode::NozzleChange: return "nozzle_change";
     default: return "unknown";
     }
 }
