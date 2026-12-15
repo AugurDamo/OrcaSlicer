@@ -1378,6 +1378,15 @@ void PrintConfigDef::init_fff_params()
     def->mode = comAdvanced;
     def->set_default_value(new ConfigOptionFloatOrPercent(0., false));
 
+    def = this->add("avoid_crossing_other_filaments", coBool);
+    def->label = L("Avoid crossing walls - Other filaments");
+    def->category = L("Quality");
+    def->tooltip = L("On a layer printed with more than one filament, keep the travel moves over the area the current "
+                     "filament prints and go around the other filaments where possible, so the strings a travel leaves "
+                     "do not show on another color. Travels get longer.");
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionBool(false));
+
     // BBS
     def = this->add("supertack_plate_temp", coInts);
     def->label = L("Other layers");

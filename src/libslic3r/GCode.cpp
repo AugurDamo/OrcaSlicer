@@ -7829,6 +7829,22 @@ LayerResult GCode::process_layer(
                     m_layer = layer_to_print.layer();
                     m_object_layer_over_raft = object_layer_over_raft;
                 }
+                // Orca: on a layer of more than one filament, keep this filament's travels over the area it prints.
+                const bool avoid_other_filaments = m_config.reduce_crossing_wall && m_config.avoid_crossing_other_filaments &&
+                                                   layer_tools.extruders.size() > 1;
+                if (avoid_other_filaments) {
+                    Polygons covered;
+                    for (const ObjectByExtruder::Island &island : instance_to_print.object_by_extruder.islands)
+                        for (const ObjectByExtruder::Island::Region &region : island.by_region) {
+                            for (const ExtrusionEntity *ee : region.perimeters)
+                                ee->polygons_covered_by_width(covered, float(SCALED_EPSILON));
+                            for (const ExtrusionEntity *ee : region.infills)
+                                ee->polygons_covered_by_width(covered, float(SCALED_EPSILON));
+                        }
+                    // Neighbouring paths of this filament may leave slivers between them; closing by a nozzle width fills those.
+                    const double nozzle = m_config.nozzle_diameter.get_at(get_extruder_id(extruder_id));
+                    m_avoid_crossing_perimeters.set_filament_area(union_ex(covered), scaled<coord_t>(nozzle), scaled<coord_t>(0.25 * nozzle));
+                }
                 // Sequential tool path ordering of multiple parts within the same object, aka. perimeter tracking (#5511)
                 // Island print order. Use the islands the tour assigned to this visit; if none,
                 // chain all islands nearest-neighbor from the current nozzle position (last_pos(),
@@ -7953,6 +7969,8 @@ LayerResult GCode::process_layer(
                         extrude_island(rest);
                     }
                 }
+                if (avoid_other_filaments)
+                    m_avoid_crossing_perimeters.clear_filament_area();
 
                 if (this->config().gcode_label_objects) {
                     gcode += std::string("; stop printing object ") +

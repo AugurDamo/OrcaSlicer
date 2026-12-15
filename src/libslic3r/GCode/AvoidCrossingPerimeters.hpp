@@ -30,6 +30,12 @@ public:
 
     void        init_layer(const Layer &layer);
 
+    // Orca: keep the travel moves inside the area the current filament prints on this layer, closed by max_gap and
+    // shrunk by margin. A travel that has to cross another filament crosses it straight. An empty area turns it off.
+    void        set_filament_area(const ExPolygons &area, coord_t max_gap, coord_t margin);
+    void        clear_filament_area();
+    bool        has_filament_area() const { return !m_filament_area.empty(); }
+
     Polyline    travel_to(const GCode& gcodegen, const Point& point)
     {
         bool could_be_wipe_disabled;
@@ -72,6 +78,12 @@ private:
     Boundary m_internal;
     // Store all needed data for travels outside object
     Boundary m_external;
+
+    // The area of the current filament, its bounding boxes and grid, and the boundary its travels follow.
+    ExPolygons               m_filament_area;
+    std::vector<BoundingBox> m_filament_area_bboxes;
+    EdgeGrid::Grid           m_grid_filament_area;
+    Boundary                 m_filament;
 };
 
 } // namespace Slic3r
