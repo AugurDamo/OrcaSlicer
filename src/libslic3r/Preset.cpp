@@ -1282,6 +1282,7 @@ static std::vector<std::string> s_Preset_print_options{
     "staggered_inner_seams",
     "wall_sequence",
     "is_infill_first",
+    "print_patches_separately",
     "sparse_infill_density",
     "fill_multiline",
     "sparse_infill_strategy",

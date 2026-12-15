@@ -3127,6 +3127,16 @@ void PrintConfigDef::init_fff_params()
     def->mode     = comAdvanced;
     def->set_default_value(new ConfigOptionBool{false});
 
+    def = this->add("print_patches_separately", coBool);
+    def->label    = L("Print patches one at a time");
+    def->category = L("Quality");
+    def->tooltip  = L("When a layer of this region is split into several separate patches inside one part, for example the "
+                      "patches of a painted color or of a modifier, print the walls and infill of each patch before moving to "
+                      "the nearest next patch. When unchecked, the walls of all the patches are printed first and then their "
+                      "infill, which can add long travel moves back and forth across the part.");
+    def->mode     = comAdvanced;
+    def->set_default_value(new ConfigOptionBool{false});
+
     def = this->add("wall_direction", coEnum);
     def->label = L("Wall loop direction");
     def->category = L("Quality");
