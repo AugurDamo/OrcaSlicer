@@ -10,6 +10,7 @@
 #include "libslic3r/ExtrusionEntity.hpp"
 #include "libslic3r/GCode/GCodeProcessor.hpp"
 #include "libslic3r/GCodeReader.hpp"
+#include "libslic3r/Line.hpp"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/ModelArrange.hpp"
 #include "libslic3r/Print.hpp"
@@ -1229,4 +1230,144 @@ TEST_CASE("A timelapse frame on a bed slinger lifts straight up with slope lift"
     });
     REQUIRE(gcode.find(";timelapse frame") != std::string::npos);
     CHECK(gcode.find("spiral lift Z") == std::string::npos);
+}
+
+// Two modifier patches with their own walls sit in opposite corners of one plate. With the walls of all patches printed
+// first and their infill after, the nozzle goes from patch to patch twice; patch by patch, it visits each patch once.
+TEST_CASE("Print patches one at a time finishes each patch of a region before the next", "[GCode]")
+{
+    const bool separately = GENERATE(false, true);
+    CAPTURE(separately);
+    DynamicPrintConfig config = DynamicPrintConfig::full_print_config();
+    // 10 layers of 0.2 mm, walls first.
+    config.set_deserialize_strict({{"layer_height", "0.2"},
+                                   {"initial_layer_print_height", "0.2"},
+                                   {"wall_loops", "2"},
+                                   {"is_infill_first", "0"},
+                                   {"sparse_infill_density", "20%"},
+                                   // The patches are found from the extents of each layer, which a skirt or brim would widen.
+                                   {"skirt_loops", "0"},
+                                   {"brim_type", "no_brim"}});
+    Print print;
+    Model model;
+    Test::init_print({make_cube(30, 30, 2)}, print, model, config, nullptr, false);
+    ModelObject *object = model.objects.front();
+    // The patches span 2..12 mm from opposite corners. Their third wall, 1 mm in, is inside the checked zone.
+    for (const double corner : {2., 18.}) {
+        TriangleMesh patch = make_cube(10, 10, 4);
+        patch.translate(float(corner), float(corner), -1.f);
+        ModelVolume *modifier = object->add_volume(std::move(patch), ModelVolumeType::PARAMETER_MODIFIER, false);
+        modifier->config.set_key_value("wall_loops", new ConfigOptionInt(3));
+        modifier->config.set_key_value("print_patches_separately", new ConfigOptionBool(separately));
+    }
+    print.apply(model, config);
+    print.process();
+    const std::string gcode = Test::gcode(print);
+
+    // Extrusion end points per layer height.
+    std::map<float, std::vector<Vec2f>> layers;
+    GCodeReader reader;
+    reader.parse_buffer(gcode, [&](GCodeReader &self, const GCodeReader::GCodeLine &line) {
+        if (line.extruding(self) && line.dist_XY(self) > 0.f)
+            layers[self.z()].emplace_back(line.new_X(self), line.new_Y(self));
+    });
+    REQUIRE(layers.size() == 10);
+    for (const auto &[z, points] : layers) {
+        CAPTURE(z);
+        BoundingBoxf bbox;
+        for (const Vec2f &pt : points)
+            bbox.merge(pt.cast<double>());
+        // Which patch a point is 1 mm or more inside of: 0 for the first, 1 for the second, -1 for neither.
+        auto patch_of = [&bbox](const Vec2f &pt) {
+            const Vec2d local = pt.cast<double>() - bbox.min;
+            for (int i = 0; i < 2; ++i) {
+                const double lo = i == 0 ? 3. : 19.;
+                if (local.x() > lo && local.x() < lo + 8. && local.y() > lo && local.y() < lo + 8.)
+                    return i;
+            }
+            return -1;
+        };
+        std::vector<int> visits;
+        for (const Vec2f &pt : points)
+            if (const int patch = patch_of(pt); patch >= 0 && (visits.empty() || visits.back() != patch))
+                visits.emplace_back(patch);
+        REQUIRE(visits.size() >= 2);
+        if (separately)
+            CHECK(visits.size() == 2);
+        else
+            CHECK(visits.size() > 2);
+    }
+}
+
+// A U of filament 2 around a block of filament 1 on a 30x20 mm plate. Travels from one arm of the U to the other
+// cross the block unless they keep to filament 2 and go round through the bar of the U.
+TEST_CASE("Travels keep over the filament printing when avoiding other filaments", "[GCode]")
+{
+    const bool avoid = GENERATE(false, true);
+    CAPTURE(avoid);
+    DynamicPrintConfig config = Test::multifilament_config(2, {{"skirt_loops", 0},
+                                                               {"brim_type", "no_brim"},
+                                                               {"enable_prime_tower", false},
+                                                               {"layer_height", 0.2},
+                                                               {"initial_layer_print_height", 0.2},
+                                                               {"sparse_infill_density", "20%"},
+                                                               {"reduce_crossing_wall", true}});
+    config.set_key_value("avoid_crossing_other_filaments", new ConfigOptionBool(avoid));
+    Print print;
+    Model model;
+    Test::init_print({make_cube(30, 20, 1)}, print, model, config, nullptr, false);
+    ModelObject *object = model.objects.front();
+    object->config.set_key_value("extruder", new ConfigOptionInt(2));
+    // The block spans x 10..20 and y 6..20 of the plate; the bar of the U is y 0..6.
+    TriangleMesh block = make_cube(10, 15, 3);
+    block.translate(10.f, 6.f, -1.f);
+    object->add_volume(std::move(block), ModelVolumeType::PARAMETER_MODIFIER, false)
+        ->config.set_key_value("extruder", new ConfigOptionInt(1));
+    print.apply(model, config);
+    print.process();
+    const std::string gcode = Test::gcode(print);
+
+    // Per layer: the extent of all extrusions, and the travels of filament 2.
+    struct LayerMoves
+    {
+        BoundingBoxf       bbox;
+        std::vector<Linef> travels;
+    };
+    std::map<float, LayerMoves> layers;
+    int tool = -1;
+    GCodeReader reader;
+    reader.parse_buffer(gcode, [&](GCodeReader &self, const GCodeReader::GCodeLine &line) {
+        const std::string cmd(line.cmd());
+        if (cmd.size() >= 2 && cmd[0] == 'T' && std::isdigit((unsigned char) cmd[1]))
+            tool = std::stoi(cmd.substr(1));
+        if (!line.cmd_is("G1") || line.dist_XY(self) <= 0.f)
+            return;
+        const Vec2d from(self.x(), self.y()), to(line.new_X(self), line.new_Y(self));
+        LayerMoves &moves = layers[self.z()];
+        if (line.extruding(self)) {
+            moves.bbox.merge(from);
+            moves.bbox.merge(to);
+        } else if (tool == 1)
+            moves.travels.emplace_back(from, to);
+    });
+    REQUIRE(layers.size() >= 5);
+    // Length of the filament 2 travels over the block, 1 mm in from its edges, sampled every 0.1 mm.
+    double over_block = 0.;
+    for (const auto &[z, moves] : layers) {
+        if (!moves.bbox.defined)
+            continue;
+        for (const Linef &travel : moves.travels) {
+            const double length = (travel.b - travel.a).norm();
+            const int    samples = std::max(1, int(length * 10.));
+            for (int i = 0; i < samples; ++i) {
+                const Vec2d pt = travel.a + (travel.b - travel.a) * ((i + 0.5) / samples) - moves.bbox.min;
+                if (pt.x() > 11. && pt.x() < 19. && pt.y() > 7. && pt.y() < 19.)
+                    over_block += length / samples;
+            }
+        }
+    }
+    if (avoid)
+        CHECK(over_block < 1.);
+    else
+        CHECK(over_block > 10.);
 }

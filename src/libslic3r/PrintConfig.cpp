@@ -1378,6 +1378,15 @@ void PrintConfigDef::init_fff_params()
     def->mode = comAdvanced;
     def->set_default_value(new ConfigOptionFloatOrPercent(0., false));
 
+    def = this->add("avoid_crossing_other_filaments", coBool);
+    def->label = L("Avoid crossing walls - Other filaments");
+    def->category = L("Quality");
+    def->tooltip = L("On a layer printed with more than one filament, keep the travel moves over the area the current "
+                     "filament prints and go around the other filaments where possible, so the strings a travel leaves "
+                     "do not show on another color. Travels get longer.");
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionBool(false));
+
     // BBS
     def = this->add("supertack_plate_temp", coInts);
     def->label = L("Other layers");
@@ -3124,6 +3133,16 @@ void PrintConfigDef::init_fff_params()
     def->label    = L("Print infill first");
     def->tooltip  = L("Order of wall/infill. When the tickbox is unchecked the walls are printed first, which works best in most cases.\n\nPrinting infill first may help with extreme overhangs as the walls have the neighbouring infill to adhere to. However, the infill will slightly push out the printed walls where it is attached to them, resulting in a worse external surface finish. It can also cause the infill to shine through the external surfaces of the part.");
     def->category = L("Quality");
+    def->mode     = comAdvanced;
+    def->set_default_value(new ConfigOptionBool{false});
+
+    def = this->add("print_patches_separately", coBool);
+    def->label    = L("Print patches one at a time");
+    def->category = L("Quality");
+    def->tooltip  = L("When a layer of this region is split into several separate patches inside one part, for example the "
+                      "patches of a painted color or of a modifier, print the walls and infill of each patch before moving to "
+                      "the nearest next patch. When unchecked, the walls of all the patches are printed first and then their "
+                      "infill, which can add long travel moves back and forth across the part.");
     def->mode     = comAdvanced;
     def->set_default_value(new ConfigOptionBool{false});
 

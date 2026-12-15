@@ -284,6 +284,7 @@ bool Print::invalidate_state_by_config_options(const ConfigOptionResolver & /* n
         "additional_cooling_fan_speed",
         "reduce_crossing_wall",
         "max_travel_detour_distance",
+        "avoid_crossing_other_filaments",
         "printable_area",
         "thumbnail_size",
         "before_layer_change_gcode",
@@ -387,6 +388,7 @@ bool Print::invalidate_state_by_config_options(const ConfigOptionResolver & /* n
         "upward_compatible_machine",
         "is_infill_first",
         // Orca
+        "print_patches_separately",
         "chamber_temperature",
         "chamber_minimal_temperature",
         "thumbnails",

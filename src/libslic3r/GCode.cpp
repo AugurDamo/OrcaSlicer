@@ -22,6 +22,7 @@
 #include "Line.hpp"
 #include "ObjectID.hpp"
 #include "Layer.hpp"
+#include "Surface.hpp"
 #include "Polygon.hpp"
 #include "Polyline.hpp"
 #include "PrintBase.hpp"
@@ -7828,6 +7829,22 @@ LayerResult GCode::process_layer(
                     m_layer = layer_to_print.layer();
                     m_object_layer_over_raft = object_layer_over_raft;
                 }
+                // Orca: on a layer of more than one filament, keep this filament's travels over the area it prints.
+                const bool avoid_other_filaments = m_config.reduce_crossing_wall && m_config.avoid_crossing_other_filaments &&
+                                                   layer_tools.extruders.size() > 1;
+                if (avoid_other_filaments) {
+                    Polygons covered;
+                    for (const ObjectByExtruder::Island &island : instance_to_print.object_by_extruder.islands)
+                        for (const ObjectByExtruder::Island::Region &region : island.by_region) {
+                            for (const ExtrusionEntity *ee : region.perimeters)
+                                ee->polygons_covered_by_width(covered, float(SCALED_EPSILON));
+                            for (const ExtrusionEntity *ee : region.infills)
+                                ee->polygons_covered_by_width(covered, float(SCALED_EPSILON));
+                        }
+                    // Neighbouring paths of this filament may leave slivers between them; closing by a nozzle width fills those.
+                    const double nozzle = m_config.nozzle_diameter.get_at(get_extruder_id(extruder_id));
+                    m_avoid_crossing_perimeters.set_filament_area(union_ex(covered), scaled<coord_t>(nozzle), scaled<coord_t>(0.25 * nozzle));
+                }
                 // Sequential tool path ordering of multiple parts within the same object, aka. perimeter tracking (#5511)
                 // Island print order. Use the islands the tour assigned to this visit; if none,
                 // chain all islands nearest-neighbor from the current nozzle position (last_pos(),
@@ -7888,26 +7905,72 @@ LayerResult GCode::process_layer(
                         }
                         return false;
                     };
-                    {
+                    auto extrude_island = [&](const std::vector<ObjectByExtruder::Island::Region> &by_region) {
                         // Print perimeters of regions that has is_infill_first == false
-                        gcode += this->extrude_perimeters(print, by_region_specific, first_layer, false);
+                        gcode += this->extrude_perimeters(print, by_region, first_layer, false);
                         if (!has_wipe_tower && need_insert_timelapse_gcode_for_traditional && printer_structure == PrinterStructure::psI3
-                            && !has_insert_timelapse_gcode && has_infill(by_region_specific)) {
+                            && !has_insert_timelapse_gcode && has_infill(by_region)) {
                             gcode += this->retract(false, false, auto_lift_type, true);
 
                             gcode += insert_timelapse_gcode();
                             has_insert_timelapse_gcode = true;
                         }
                         // Then print infill
-                        gcode += this->extrude_infill(print, by_region_specific, false);
+                        gcode += this->extrude_infill(print, by_region, false);
                         // Then the walls left hanging in mid air, now that the infill can anchor them
-                        gcode += this->extrude_perimeters(print, by_region_specific, first_layer, false, true);
+                        gcode += this->extrude_perimeters(print, by_region, first_layer, false, true);
                         // Then print perimeters of regions that has is_infill_first == true
-                        gcode += this->extrude_perimeters(print, by_region_specific, first_layer, true);
+                        gcode += this->extrude_perimeters(print, by_region, first_layer, true);
+                        // ironing
+                        gcode += this->extrude_infill(print, by_region, true);
+                    };
+                    // Orca: the separate patches of a region inside this island (painted colors, modifiers) can be
+                    // finished one at a time, instead of all their walls and then all their infill.
+                    std::vector<ObjectByExtruder::Island::Region> rest;
+                    std::vector<std::vector<ObjectByExtruder::Island::Region>> patches = layer_to_print.object_layer == nullptr ?
+                        std::vector<std::vector<ObjectByExtruder::Island::Region>>() :
+                        split_island_into_patches(*layer_to_print.object_layer, by_region_specific, rest);
+                    if (patches.empty()) {
+                        extrude_island(by_region_specific);
+                    } else {
+                        // Next is the patch that starts nearest to the nozzle: at the start of a wall, or at either end of
+                        // an infill path when the patch has no walls.
+                        auto entry_distance = [](const std::vector<ObjectByExtruder::Island::Region> &patch, const Point &from) {
+                            double best = std::numeric_limits<double>::max();
+                            bool   has_walls = false;
+                            for (const ObjectByExtruder::Island::Region &region : patch)
+                                for (const ExtrusionEntity *ee : region.perimeters) {
+                                    has_walls = true;
+                                    best = std::min(best, (ee->first_point() - from).cast<double>().squaredNorm());
+                                }
+                            if (!has_walls)
+                                for (const ObjectByExtruder::Island::Region &region : patch)
+                                    for (const ExtrusionEntity *ee : region.infills) {
+                                        best = std::min(best, (ee->first_point() - from).cast<double>().squaredNorm());
+                                        if (ee->can_reverse())
+                                            best = std::min(best, (ee->last_point() - from).cast<double>().squaredNorm());
+                                    }
+                            return best;
+                        };
+                        while (!patches.empty()) {
+                            auto next = patches.begin();
+                            if (this->last_pos_defined()) {
+                                const Point from = this->last_pos();
+                                double best = std::numeric_limits<double>::max();
+                                for (auto it = patches.begin(); it != patches.end(); ++it)
+                                    if (const double d = entry_distance(*it, from); d < best) {
+                                        best = d;
+                                        next = it;
+                                    }
+                            }
+                            extrude_island(*next);
+                            patches.erase(next);
+                        }
+                        extrude_island(rest);
                     }
-                    // ironing
-                    gcode += this->extrude_infill(print,by_region_specific, true);
                 }
+                if (avoid_other_filaments)
+                    m_avoid_crossing_perimeters.clear_filament_area();
 
                 if (this->config().gcode_label_objects) {
                     gcode += std::string("; stop printing object ") +
@@ -9134,6 +9197,71 @@ std::string GCode::extrude_perimeters(const Print &print, const std::vector<Obje
             }
         }
     return gcode;
+}
+
+std::vector<std::vector<GCode::ObjectByExtruder::Island::Region>> GCode::split_island_into_patches(
+    const Layer &layer, const std::vector<ObjectByExtruder::Island::Region> &by_region, std::vector<ObjectByExtruder::Island::Region> &rest_out)
+{
+    using Region = ObjectByExtruder::Island::Region;
+    struct Patch
+    {
+        ExPolygon           area;
+        BoundingBox         bbox;
+        size_t              region_id;
+        std::vector<Region> by_region;
+    };
+    std::vector<Patch> patches;
+    bool               any_split = false;
+    for (const LayerRegion *layerm : layer.regions()) {
+        const size_t region_id = layerm->region().print_region_id();
+        if (region_id >= by_region.size() || !layerm->region().config().print_patches_separately ||
+            (by_region[region_id].perimeters.empty() && by_region[region_id].infills.empty()))
+            continue;
+        // A wall or fill path may start a hair outside its region's slice, so widen the patches a little.
+        // Patches that touch after the widening are printed as one, which is harmless.
+        const size_t first = patches.size();
+        for (ExPolygon &area : offset_ex(to_expolygons(layerm->slices.surfaces), float(scale_(0.05)))) {
+            Patch &patch    = patches.emplace_back();
+            patch.bbox      = get_extents(area.contour);
+            patch.area      = std::move(area);
+            patch.region_id = region_id;
+            patch.by_region.assign(by_region.size(), Region());
+        }
+        any_split |= patches.size() - first > 1;
+    }
+    if (!any_split)
+        return {};
+
+    // Walls go to a patch of their own region. Infill goes to any patch it lies in: the fill of one region may be
+    // generated together with that of another region with the same fill settings, and stored with that other region.
+    // Whatever is in no patch keeps its order and is printed after the patches.
+    std::vector<Region> rest(by_region.size());
+    auto find_patch = [&patches](const ExtrusionEntity *ee, size_t region_id) {
+        const Point pt = ee->first_point();
+        return std::find_if(patches.begin(), patches.end(), [&pt, region_id](const Patch &p) {
+            return (region_id == size_t(-1) || p.region_id == region_id) && p.bbox.contains(pt) && p.area.contains(pt);
+        });
+    };
+    for (size_t region_id = 0; region_id < by_region.size(); ++region_id) {
+        for (const ExtrusionEntity *ee : by_region[region_id].perimeters) {
+            auto it = find_patch(ee, region_id);
+            (it == patches.end() ? rest : it->by_region)[region_id].perimeters.emplace_back(ee);
+        }
+        for (const ExtrusionEntity *ee : by_region[region_id].infills) {
+            auto it = find_patch(ee, size_t(-1));
+            (it == patches.end() ? rest : it->by_region)[region_id].infills.emplace_back(ee);
+        }
+    }
+
+    auto is_empty = [](const std::vector<Region> &regions) {
+        return std::all_of(regions.begin(), regions.end(), [](const Region &r) { return r.perimeters.empty() && r.infills.empty(); });
+    };
+    std::vector<std::vector<Region>> out;
+    for (Patch &patch : patches)
+        if (!is_empty(patch.by_region))
+            out.emplace_back(std::move(patch.by_region));
+    rest_out = std::move(rest);
+    return out;
 }
 
 // Chain the paths hierarchically by a greedy algorithm to minimize a travel distance.

@@ -1269,7 +1269,18 @@ Polyline AvoidCrossingPerimeters::travel_to(const GCode &gcodegen, const Point &
     const ExPolygons               &lslices          = gcodegen.layer()->lslices;
     const std::vector<BoundingBox> &lslices_bboxes   = gcodegen.layer()->lslices_bboxes;
     bool                            is_support_layer = (dynamic_cast<const SupportLayer *>(gcodegen.layer()) != nullptr);
-    if (!use_external && (is_support_layer || (!m_lslices_offset.empty() && !any_expolygon_contains(m_lslices_offset, m_lslices_offset_bboxes, m_grid_lslice, travel)))) {
+    if (!use_external && has_filament_area()) {
+        // Orca: stay over the current filament. A travel that leaves its area follows the area's boundary.
+        if (!any_expolygon_contains(m_filament_area, m_filament_area_bboxes, m_grid_filament_area, travel)) {
+            if (m_filament.boundaries.empty() || !(m_filament.bbox.contains(startf) && m_filament.bbox.contains(endf)))
+                init_boundary(&m_filament, to_polygons(m_filament_area), {start, end});
+            travel_intersection_count = avoid_perimeters(m_filament, start, end, *gcodegen.layer(), result_pl);
+            if (!result_pl.empty()) {
+                result_pl.points.front() = start;
+                result_pl.points.back()  = end;
+            }
+        }
+    } else if (!use_external && (is_support_layer || (!m_lslices_offset.empty() && !any_expolygon_contains(m_lslices_offset, m_lslices_offset_bboxes, m_grid_lslice, travel)))) {
         // Initialize m_internal only when it is necessary.
         if (m_internal.boundaries.empty()) {
             init_boundary(&m_internal, to_polygons(get_boundary(*gcodegen.layer(), get_perimeter_spacing(*gcodegen.layer()))), {start, end});
@@ -1337,10 +1348,35 @@ Polyline AvoidCrossingPerimeters::travel_to(const GCode &gcodegen, const Point &
 
 // ************************************* AvoidCrossingPerimeters::init_layer() *****************************************
 
+void AvoidCrossingPerimeters::set_filament_area(const ExPolygons &area, coord_t max_gap, coord_t margin)
+{
+    clear_filament_area();
+    // Closing by half the gap joins parts of this filament that nearly touch; the margin keeps the travels off the
+    // edge of the area.
+    m_filament_area = offset2_ex(area, float(max_gap) / 2.f, -float(max_gap) / 2.f - float(margin));
+    if (m_filament_area.empty())
+        return;
+    m_filament_area_bboxes.reserve(m_filament_area.size());
+    for (const ExPolygon &ex_polygon : m_filament_area)
+        m_filament_area_bboxes.emplace_back(get_extents(ex_polygon));
+    BoundingBox bbox(get_extents(m_filament_area));
+    bbox.offset(SCALED_EPSILON);
+    m_grid_filament_area.set_bbox(bbox);
+    m_grid_filament_area.create(m_filament_area, coord_t(scale_(1.)));
+}
+
+void AvoidCrossingPerimeters::clear_filament_area()
+{
+    m_filament_area.clear();
+    m_filament_area_bboxes.clear();
+    m_filament.clear();
+}
+
 void AvoidCrossingPerimeters::init_layer(const Layer &layer)
 {
     m_internal.clear();
     m_external.clear();
+    clear_filament_area();
 
     m_lslices_offset.clear();
     m_lslices_offset_bboxes.clear();
