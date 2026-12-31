@@ -7735,7 +7735,17 @@ void PrintConfigDef::init_fff_params()
     def->sidetext = L("mm");	// millimeters, CIS languages need translation
     def->mode = comAdvanced;
     def->set_default_value(new ConfigOptionFloat(0));
-    
+
+    def = this->add("nozzle_change_z_offsets", coString);
+    def->label = L("Nozzle change Z offsets");
+    // TRN: Keep "0.4 = 0, 0.6 = +0.05" as it is: it is the format of the setting.
+    def->tooltip = L("For printers whose nozzle is swapped by hand at a nozzle change on the layer slider: how far "
+                   "each nozzle size sits from where the printer is zeroed, written as \"0.4 = 0, 0.6 = +0.05\". "
+                   "After a nozzle change, all Z coordinates are shifted by the new nozzle's offset less the offset "
+                   "of the printer's own nozzle. Sizes that are not listed have an offset of 0.");
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionString(""));
+
     def = this->add("enable_support", coBool);
     //BBS: remove material behind support
     def->label = L("Enable support");

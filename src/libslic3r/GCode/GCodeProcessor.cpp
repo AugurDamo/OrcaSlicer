@@ -190,6 +190,7 @@ const std::string GCodeProcessor::Skippable_Type_Tag  = " SKIPTYPE: ";
 // matched with starts_with.
 const std::string GCodeProcessor::Machine_Start_GCode_End_Tag = " MACHINE_START_GCODE_END";
 const std::string GCodeProcessor::Machine_End_GCode_Start_Tag = " MACHINE_END_GCODE_START";
+const std::string GCodeProcessor::Nozzle_Z_Offset_Tag         = " NOZZLE_Z_OFFSET: ";
 const std::string GCodeProcessor::Nozzle_Change_Start_Tag      = " NOZZLE_CHANGE_START";
 const std::string GCodeProcessor::Nozzle_Change_End_Tag        = " NOZZLE_CHANGE_END";
 const std::string GCodeProcessor::Toolchange_Wipe_Tag          = " CP_TOOLCHANGE_WIPE";
@@ -3791,6 +3792,7 @@ void GCodeProcessor::reset()
     m_travel_dist = 0.0f;
     m_fan_speed = 0.0f;
     m_z_offset = 0.0f;
+    m_nozzle_z_shift = 0.0f;
     m_pressure_advance = 0.0f;
 
     m_extrusion_role = erNone;
@@ -4017,7 +4019,7 @@ void GCodeProcessor::update_exclusion_volume_path_check_result()
 
 void GCodeProcessor::finalize(bool post_process)
 {
-    m_result.z_offset = m_z_offset;
+    m_result.z_offset = m_z_offset - m_nozzle_z_shift;
     finalize_object_masses();
 
     // update width/height of wipe moves
@@ -4603,6 +4605,14 @@ void GCodeProcessor::process_tags(const std::string_view comment, bool producers
     // calculate_time(is_final).
     if (comment == Machine_End_GCode_Start_Tag) {
         m_skip_end_gcode_delays = true;
+        return;
+    }
+
+    // The G-code shifts Z by a swapped nozzle's offset: show the layers at their own heights.
+    if (boost::starts_with(comment, Nozzle_Z_Offset_Tag)) {
+        const float shift = float(atof_decimal_point(comment.substr(Nozzle_Z_Offset_Tag.length())));
+        m_z_offset += shift - m_nozzle_z_shift;
+        m_nozzle_z_shift = shift;
         return;
     }
 

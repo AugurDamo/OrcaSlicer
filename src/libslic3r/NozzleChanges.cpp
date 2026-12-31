@@ -8,11 +8,14 @@
 #include "PrintConfig.hpp"
 #include "Slicing.hpp"
 #include "libslic3r.h"
+#include "LocalesUtils.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <memory>
 #include <sstream>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -184,6 +187,62 @@ void apply_nozzle_changes(Model &model, const DynamicPrintConfig &full_config)
         }
         object->layer_config_ranges = std::move(ranges);
     }
+}
+
+// Reads a decimal number at the start of `str`, past blanks and an optional sign, and moves `str` past it.
+static bool read_number(std::string_view &str, double &out)
+{
+    const auto skip_blanks = [&str]() { while (!str.empty() && std::isspace((unsigned char)str.front())) str.remove_prefix(1); };
+    skip_blanks();
+    bool negative = false;
+    if (!str.empty() && (str.front() == '+' || str.front() == '-')) {
+        negative = str.front() == '-';
+        str.remove_prefix(1);
+    }
+    size_t len = 0;
+    out = string_to_double_decimal_point(str, &len);
+    if (len == 0)
+        return false;
+    if (negative)
+        out = -out;
+    str.remove_prefix(len);
+    skip_blanks();
+    return true;
+}
+
+bool parse_nozzle_z_offsets(const std::string &text, std::vector<std::pair<double, double>> &offsets)
+{
+    offsets.clear();
+    std::string_view rest(text);
+    while (rest.find_first_not_of(" \t\r\n") != std::string_view::npos) {
+        double diameter, offset;
+        if (! read_number(rest, diameter) || diameter <= 0. || rest.empty() || rest.front() != '=')
+            return false;
+        rest.remove_prefix(1);
+        if (! read_number(rest, offset))
+            return false;
+        offsets.emplace_back(diameter, offset);
+        if (rest.empty())
+            break;
+        if (rest.front() != ',' && rest.front() != ';')
+            return false;
+        rest.remove_prefix(1);
+    }
+    return true;
+}
+
+double nozzle_change_z_shift(const std::string &offsets_text, double printer_nozzle, double new_nozzle)
+{
+    std::vector<std::pair<double, double>> offsets;
+    if (! parse_nozzle_z_offsets(offsets_text, offsets))
+        return 0.;
+    const auto offset_of = [&offsets](double diameter) {
+        for (const auto &[d, offset] : offsets)
+            if (std::abs(d - diameter) < 0.001)
+                return offset;
+        return 0.;
+    };
+    return offset_of(new_nozzle) - offset_of(printer_nozzle);
 }
 
 } // namespace Slic3r
