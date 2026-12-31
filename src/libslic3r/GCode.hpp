@@ -674,6 +674,10 @@ protected:
 
     std::string     extrude_perimeters(const Print& print, const std::vector<ObjectByExtruder::Island::Region>& by_region, bool is_first_layer, bool is_infill_first, bool unsupported_loops_only = false);
     std::string     extrude_infill(const Print& print, const std::vector<ObjectByExtruder::Island::Region>& by_region, bool ironing);
+    // Orca: splits the extrusions of one island into the separate patches of the regions with print_patches_separately on.
+    // What lies in no patch goes to rest. Returns nothing when no region of the island is split.
+    static std::vector<std::vector<ObjectByExtruder::Island::Region>> split_island_into_patches(
+        const Layer& layer, const std::vector<ObjectByExtruder::Island::Region>& by_region, std::vector<ObjectByExtruder::Island::Region>& rest);
     std::string     extrude_support(const ExtrusionEntityCollection& support_fills, const ExtrusionRole support_extrusion_role);
 
     // Farthest-point timelapse: find the extrusion point farthest from camera (0,0)
