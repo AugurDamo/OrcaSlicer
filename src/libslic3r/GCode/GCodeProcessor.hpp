@@ -616,6 +616,8 @@ inline constexpr float DEFAULT_FILAMENT_DENSITY = 1.245f;
         // enable_pre_heating) activates the usage-block builder.
         static const std::string Machine_Start_GCode_End_Tag;
         static const std::string Machine_End_GCode_Start_Tag;
+        // Followed by the Z shift, in mm, of the nozzle swapped in by hand at a nozzle change of the layer slider.
+        static const std::string Nozzle_Z_Offset_Tag;
         static const std::string Nozzle_Change_Start_Tag;
         static const std::string Nozzle_Change_End_Tag;
         static const std::string Toolchange_Wipe_Tag;
@@ -1371,6 +1373,7 @@ inline constexpr float DEFAULT_FILAMENT_DENSITY = 1.245f;
         float m_travel_dist; // mm
         float m_fan_speed; // percentage
         float m_z_offset; // mm
+        float m_nozzle_z_shift; // mm, already in m_z_offset
 // ORCA: Add Pressure Advance visualization support
         float m_pressure_advance;
         ExtrusionRole m_extrusion_role;

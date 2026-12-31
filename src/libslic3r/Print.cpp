@@ -390,6 +390,7 @@ bool Print::invalidate_state_by_config_options(const ConfigOptionResolver & /* n
         "is_infill_first",
         // Orca
         "print_patches_separately",
+        "nozzle_change_z_offsets",
         "chamber_temperature",
         "chamber_minimal_temperature",
         "thumbnails",
@@ -2236,6 +2237,10 @@ StringObjectException Print::validate(std::vector<StringObjectException> *warnin
     // ToolOrdering places custom G-codes for layer by layer printing only, so a nozzle swap would be lost.
     if (m_config.print_sequence == PrintSequence::ByObject && has_nozzle_changes(m_model.get_curr_plate_custom_gcodes()))
         return { L("Nozzle changes on the layer slider need the objects printed layer by layer."), nullptr, "print_sequence" };
+    if (std::vector<std::pair<double, double>> offsets;
+        has_nozzle_changes(m_model.get_curr_plate_custom_gcodes()) && ! parse_nozzle_z_offsets(m_config.nozzle_change_z_offsets.value, offsets))
+        // TRN: Keep "0.4 = 0, 0.6 = +0.05" as it is: it is the format of the setting.
+        return { L("Nozzle change Z offsets must be written as \"0.4 = 0, 0.6 = +0.05\"."), nullptr, "nozzle_change_z_offsets" };
 
     if (m_objects.empty())
         return {std::string()};

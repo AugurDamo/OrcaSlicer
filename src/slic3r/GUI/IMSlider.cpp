@@ -1632,6 +1632,16 @@ void IMSlider::render_nozzle_change_dialog()
             ImGui::EndCombo();
         }
 
+        // The Z shift the G-code applies for this nozzle, from printer setting nozzle_change_z_offsets.
+        const DynamicPrintConfig &printer_config = wxGetApp().preset_bundle->printers.get_edited_preset().config;
+        const auto *z_offsets       = printer_config.option<ConfigOptionString>("nozzle_change_z_offsets");
+        const auto *printer_nozzles = printer_config.option<ConfigOptionFloats>("nozzle_diameter");
+        if (z_offsets != nullptr && printer_nozzles != nullptr && ! z_offsets->value.empty()) {
+            const double shift = nozzle_change_z_shift(z_offsets->value, printer_nozzles->get_at(0), sizes[m_nozzle_change_diameter_idx]);
+            // TRN: %1% is a signed distance in millimeters, such as +0.05.
+            imgui.text(format(_u8L("Z offset for this nozzle: %1% mm (from Printer settings)"), Slic3r::format("%+.2f", shift)));
+        }
+
         ImGui::NewLine();
         ImGui::SameLine(ImGui::GetStyle().WindowPadding.x * 14);
         imgui.push_confirm_button_style();

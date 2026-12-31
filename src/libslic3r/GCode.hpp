@@ -572,6 +572,8 @@ protected:
     std::string     preamble();
     // BBS
     std::string     change_layer(coordf_t print_z);
+    // Added to every Z coordinate of the G-code: the printer's Z offset and the shift of the current nozzle.
+    double          z_offset() const { return m_config.z_offset.value + m_nozzle_z_shift; }
     // Bedslinger model: derive the Y-axis acceleration limit from the machine force/bed-mass config
     // and the mass already printed. Yields the min machine Y acceleration when the A2L config keys are
     // unset (i.e. every existing printer), so it is inert for them.
@@ -970,6 +972,8 @@ protected:
     } m_overhang_layers_cache;
     unsigned int m_toolchange_count;
     coordf_t m_nominal_z;
+    // Z shift of the nozzle swapped in at the last nozzle change, from printer setting nozzle_change_z_offsets.
+    double   m_nozzle_z_shift = 0.;
     // Mixed-color sublayer state. Non-zero only while emitting a mixed slot's sub-layer:
     // scales extrusion flow to the sub-layer's share of the nominal layer height, and
     // reports that sub-height as the effective extrusion height. Reset to 0 afterwards.

@@ -1,13 +1,16 @@
 #include <catch2/catch_message.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <cstdlib>
 #include <string>
+#include <utility>
 #include <vector>
 #include "libslic3r/Config.hpp"
 #include "libslic3r/CustomGCode.hpp"
 #include "libslic3r/Flow.hpp"
+#include "libslic3r/GCodeReader.hpp"
 #include "libslic3r/Layer.hpp"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/NozzleChanges.hpp"
@@ -190,4 +193,72 @@ TEST_CASE("A model without nozzle changes keeps its height ranges as they are", 
     apply_nozzle_changes(model, config);
     REQUIRE(model.objects.front()->layer_config_ranges.size() == 1);
     CHECK_THAT(model.objects.front()->layer_config_ranges.begin()->second.get().opt_float("layer_height"), WithinAbs(0.25, EPSILON));
+}
+
+TEST_CASE("Nozzle change Z offsets are read from the printer setting", "[NozzleChanges]")
+{
+    std::vector<std::pair<double, double>> offsets;
+    CHECK(parse_nozzle_z_offsets("", offsets));
+    CHECK(offsets.empty());
+    REQUIRE(parse_nozzle_z_offsets(" 0.4 = 0, 0.6 = +0.05; 0.2=-0.03 ", offsets));
+    REQUIRE(offsets.size() == 3);
+    CHECK_THAT(offsets[1].first, WithinAbs(0.6, EPSILON));
+    CHECK_THAT(offsets[1].second, WithinAbs(0.05, EPSILON));
+    CHECK_THAT(offsets[2].second, WithinAbs(-0.03, EPSILON));
+    CHECK_FALSE(parse_nozzle_z_offsets("0.6 0.05", offsets));
+    CHECK_FALSE(parse_nozzle_z_offsets("0.6 = ", offsets));
+
+    // Relative to the printer's own nozzle; an unlisted size sits where the printer's nozzle does.
+    CHECK_THAT(nozzle_change_z_shift("0.4 = 0.1, 0.6 = 0.15", 0.4, 0.6), WithinAbs(0.05, EPSILON));
+    CHECK_THAT(nozzle_change_z_shift("0.6 = 0.05", 0.4, 0.8), WithinAbs(0., EPSILON));
+    CHECK_THAT(nozzle_change_z_shift("0.6 = 0.05", 0.4, 0.4), WithinAbs(0., EPSILON));
+}
+
+TEST_CASE("The layers after a nozzle change print shifted by the new nozzle's Z offset", "[NozzleChanges]")
+{
+    // Changes to the 0.6 mm nozzle at 10 mm and back to the 0.4 mm nozzle at 16 mm, a whole number of 0.3 mm layers above.
+    DynamicPrintConfig config = nozzle_change_config();
+    const std::string z_offsets = GENERATE(std::string("0.6 = +0.05"), std::string("0.4 = 0.1, 0.6 = 0.15"));
+    config.set_deserialize_strict({ { "nozzle_change_z_offsets", z_offsets } });
+    Print print;
+    Model model;
+    init_print({ cube(20) }, print, model, config);
+    auto &changes = model.plates_custom_gcodes[model.curr_plate_index].gcodes;
+    changes.push_back(nozzle_change(10., 0.6, process_for_06_nozzle(config)));
+    changes.push_back(nozzle_change(16., 0.4, nozzle_change_settings(config)));
+    print.apply(model, config);
+    REQUIRE_THAT(print.validate().string, Catch::Matchers::Equals(""));
+
+    // The Z of the first extrusion above each height.
+    std::vector<double> extrusion_z;
+    GCodeReader reader;
+    reader.apply_config(print.config());
+    reader.parse_buffer(gcode(print), [&extrusion_z](GCodeReader &self, const GCodeReader::GCodeLine &line) {
+        if (line.extruding(self) && line.dist_XY(self) > 0.)
+            extrusion_z.push_back(self.z());
+    });
+    const auto first_above = [&extrusion_z](double z) {
+        for (double ez : extrusion_z)
+            if (ez > z + EPSILON)
+                return ez;
+        return 0.;
+    };
+    CHECK_THAT(first_above(0.), WithinAbs(0.2, EPSILON));
+    CHECK_THAT(first_above(9.9), WithinAbs(10., EPSILON));
+    CHECK_THAT(first_above(10.), WithinAbs(10.35, EPSILON));
+    CHECK_THAT(first_above(15.9), WithinAbs(16.05, EPSILON));
+    // Back on the printer's own nozzle.
+    CHECK_THAT(first_above(16.1), WithinAbs(16.2, EPSILON));
+}
+
+TEST_CASE("Nozzle change Z offsets that don't parse stop the slice", "[NozzleChanges]")
+{
+    DynamicPrintConfig config = nozzle_change_config();
+    config.set_deserialize_strict({ { "nozzle_change_z_offsets", "0.6 +0.05" } });
+    Print print;
+    Model model;
+    init_print({ cube(20) }, print, model, config);
+    model.plates_custom_gcodes[model.curr_plate_index].gcodes.push_back(nozzle_change(10., 0.6, process_for_06_nozzle(config)));
+    print.apply(model, config);
+    CHECK_THAT(print.validate().string, ContainsSubstring("Nozzle change Z offsets"));
 }

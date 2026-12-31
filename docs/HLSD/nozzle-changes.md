@@ -62,10 +62,24 @@ naming the nozzle, and `machine_pause_gcode`. The preview shows it as a pause.
 Custom G-codes are placed for layer-by-layer printing only, so `Print::validate()`
 refuses nozzle changes with the by-object print sequence.
 
+A nozzle screwed in by hand rarely sits at exactly the height of the one it
+replaces. The printer setting `nozzle_change_z_offsets` lists the offset of each
+nozzle size as `0.4 = 0, 0.6 = +0.05`. At a nozzle change, `GCode` shifts every
+Z coordinate from that layer on by the new nozzle's offset less the offset of the
+printer's own nozzle, so that the layers below the first change print as they
+would without the setting and an unlisted size is not shifted. The shift adds to
+`z_offset` through `GCode::z_offset()`, and `layer_z` in custom G-code stays the
+layer's own height. The layer change only sets the target Z, so the shift lands
+on the first travel after the pause. The G-code marks the shift with a
+`NOZZLE_Z_OFFSET` comment, which `GCodeProcessor` takes out of the preview's Z
+the way it takes out `z_offset`, so that the layers keep their heights there and
+the layer slider's ticks stay on them.
+
 ## User interface
 
 The slider's add menu offers *Add Nozzle Change*, which opens an ImGui dialog to
 pick the nozzle size and the process: the processes compatible with the printer
 and the user's own, which may have been made for another of its nozzles. The
 process last picked for a size is kept in the app config and offered again with
-that size. A nozzle change tick can be edited or deleted from its menu.
+that size. A nozzle change tick can be edited or deleted from its menu. The
+dialog also shows the Z offset that the printer settings give the chosen nozzle.
