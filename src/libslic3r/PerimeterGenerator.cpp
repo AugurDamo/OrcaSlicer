@@ -858,7 +858,7 @@ void PerimeterGenerator::split_top_surfaces(const ExPolygons &orig_polygons, ExP
 
     // get the real top surface
     ExPolygons bridge_checker;
-    auto nozzle_diameter = this->print_config->nozzle_diameter.get_at(this->config->outer_wall_filament_id - 1);
+    auto nozzle_diameter = nozzle_diameter_for_region(*this->print_config, *this->config, this->config->outer_wall_filament_id, false);
     // Check whether surface be bridge or not
     if (this->lower_slices != NULL) {
         // BBS: get the Polygons below the polygon this layer
@@ -932,7 +932,7 @@ void PerimeterGenerator::split_exposed_surfaces(const ExPolygons &orig_polygons,
     // increase by half peri the inner space to fill the frontier between last and stored.
     fills = union_ex(fills, diff_ex(fill_clip, inner_polygons, ApplySafetyOffset::Yes));
     //set the clip to the external wall but go back inside by infill_extrusion_width/2 to be sure the extrusion won't go outside even with a 100% overlap.
-    auto   nozzle_diameter         = this->print_config->nozzle_diameter.get_at(this->config->outer_wall_filament_id - 1);
+    auto   nozzle_diameter         = nozzle_diameter_for_region(*this->print_config, *this->config, this->config->outer_wall_filament_id, false);
     double infill_spacing_unscaled = this->config->sparse_infill_line_width.get_abs_value(nozzle_diameter);
     if (infill_spacing_unscaled == 0) infill_spacing_unscaled = Flow::auto_extrusion_width(frInfill, nozzle_diameter);
     fill_clip = offset_ex(orig_polygons, double(ext_perimeter_spacing / 2.) - scale_(infill_spacing_unscaled / 2.));
@@ -1516,7 +1516,7 @@ void PerimeterGenerator::process_classic()
         // We consider overhang any part where the entire nozzle diameter is not supported by the
         // lower layer, so we take lower slices and offset them by half the nozzle diameter used
         // in the current layer
-        double nozzle_diameter = this->print_config->nozzle_diameter.get_at(this->config->outer_wall_filament_id - 1);
+        double nozzle_diameter = nozzle_diameter_for_region(*this->print_config, *this->config, this->config->outer_wall_filament_id, false);
         m_lower_slices_polygons = offset(*this->lower_slices, float(scale_(+nozzle_diameter / 2)));
     }
 
@@ -2723,7 +2723,7 @@ void PerimeterGenerator::process_arachne()
         // We consider overhang any part where the entire nozzle diameter is not supported by the
         // lower layer, so we take lower slices and offset them by half the nozzle diameter used
         // in the current layer
-        double nozzle_diameter = this->print_config->nozzle_diameter.get_at(this->config->outer_wall_filament_id - 1);
+        double nozzle_diameter = nozzle_diameter_for_region(*this->print_config, *this->config, this->config->outer_wall_filament_id, false);
         m_lower_slices_polygons = offset(*this->lower_slices, float(scale_(+nozzle_diameter / 2)));
     }
 
@@ -3323,7 +3323,7 @@ bool brim_puts_outer_walls_first(BrimType brim_type, double brim_width)
 
 std::vector<Polygons> PerimeterGenerator::generate_lower_polygons_series(float width)
 {
-    float nozzle_diameter = print_config->nozzle_diameter.get_at(config->outer_wall_filament_id - 1);
+    float nozzle_diameter = float(nozzle_diameter_for_region(*print_config, *config, config->outer_wall_filament_id, false));
     float start_offset = -0.5 * width;
     float end_offset = 0.5 * nozzle_diameter;
 

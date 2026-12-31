@@ -160,6 +160,9 @@ public:
     // whether the ticks changed; on a layer that holds a code it can only turn that code into a filament change.
     void add_custom_gcode(std::string custom_gcode, int tick = -1);
     bool add_code_as_tick(CustomGCode::Type type, int selected_extruder = -1, int tick = -1);
+    // A manual nozzle swap after the layer `tick`, to a nozzle of nozzle_diameter, slicing the layers above with the
+    // process preset `process` (empty: the plate's process). Replaces a nozzle change already on that layer.
+    bool add_nozzle_change(double nozzle_diameter, const std::string &process, int tick = -1);
     void delete_tick(const TickCode& tick);
 
 protected:
@@ -169,6 +172,8 @@ protected:
     bool horizontal_slider(const char* str_id, int* v, int v_min, int v_max, const ImVec2& size, float scale = 1.0);
     void render_go_to_layer_dialog(); //menu
     void render_input_custom_gcode(std::string custom_gcode = ""); //menu
+    void open_nozzle_change_dialog(const TickCode *tick); //menu
+    void render_nozzle_change_dialog(); //menu
     void render_menu();
     void render_add_menu(); //menu
     void render_edit_menu(const TickCode& tick); //menu
@@ -218,6 +223,7 @@ private:
     bool m_show_menu          = false; //menu
     bool m_show_custom_gcode_window = false; //menu
     bool m_show_go_to_layer_dialog = false; //menu
+    bool m_show_nozzle_change_window = false; //menu
     bool m_force_mode_apply   = true;
     bool m_is_wipe_tower      = false; // This flag indicates that there is multiple extruder print with wipe tower
 
@@ -255,6 +261,11 @@ private:
     std::vector<double> m_alternate_values;
 
     char m_custom_gcode[1024] = { 0 }; //menu
+    // The nozzle change dialog's choices: indices into its nozzle sizes and process presets, the latter
+    // listed when the dialog opens, after the entry that keeps the plate's process.
+    int                      m_nozzle_change_diameter_idx = 0; //menu
+    int                      m_nozzle_change_process_idx  = 0; //menu
+    std::vector<std::string> m_nozzle_change_processes; //menu
     char m_layer_number[64] = { 0 }; //menu
 };
 

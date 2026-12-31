@@ -36,6 +36,10 @@
 #endif
 #include <imgui/imgui_internal.h>
 #include "libslic3r/Config.hpp"
+#include "libslic3r/NozzleChanges.hpp"
+#include "libslic3r/format.hpp"
+#include "libslic3r/AppConfig.hpp"
+#include "libslic3r/Preset.hpp"
 #include "libslic3r/Layer.hpp"
 #include "libslic3r/ObjectID.hpp"
 #include "libslic3r/PresetBundle.hpp"
@@ -262,7 +266,10 @@ Info IMSlider::GetTicksValues() const
     if (!m_values.empty())
         for (const TickCode &tick : m_ticks.ticks) {
             if (tick.tick > val_size) break;
-            values.emplace_back(CustomGCode::Item{m_values[tick.tick], tick.type, tick.extruder, tick.color, tick.extra});
+            CustomGCode::Item &item = values.emplace_back(CustomGCode::Item{m_values[tick.tick], tick.type, tick.extruder, tick.color, tick.extra});
+            item.nozzle_diameter = tick.nozzle_diameter;
+            item.process         = tick.process;
+            item.settings        = tick.settings;
         }
 
     if (m_force_mode_apply) custom_gcode_per_print_z.mode = m_mode;
@@ -283,7 +290,7 @@ void IMSlider::SetTicksValues(const Info &custom_gcode_per_print_z)
     const std::vector<CustomGCode::Item> &heights = custom_gcode_per_print_z.gcodes;
     for (auto h : heights) {
         int tick = get_tick_from_value(h.print_z, true);
-        if (tick >= 0) m_ticks.ticks.emplace(TickCode{tick, h.type, h.extruder, h.color, h.extra});
+        if (tick >= 0) m_ticks.ticks.emplace(TickCode{tick, h.type, h.extruder, h.color, h.extra, h.nozzle_diameter, h.process, h.settings});
     }
 
     if (m_ticks.has_tick_with_code(ToolChange) && !m_can_change_color) {
@@ -439,6 +446,72 @@ bool IMSlider::add_code_as_tick(Type type, int selected_extruder, int tick)
 
     post_ticks_changed_event(type);
     return true;
+}
+
+// The nozzle sizes the nozzle change dialog offers: the common ones and the printer's own.
+static std::vector<double> nozzle_change_sizes()
+{
+    std::vector<double> sizes { 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2 };
+    if (const auto *printer_nozzles = wxGetApp().preset_bundle->printers.get_edited_preset().config.option<ConfigOptionFloats>("nozzle_diameter"))
+        for (double d : printer_nozzles->values)
+            if (d > 0. && std::none_of(sizes.begin(), sizes.end(), [d](double s) { return std::abs(s - d) < EPSILON; }))
+                sizes.push_back(d);
+    std::sort(sizes.begin(), sizes.end());
+    return sizes;
+}
+
+// The process last chosen for a nozzle size, so that each nozzle comes with its own settings.
+static std::string nozzle_change_process_key(double nozzle_diameter)
+{
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "nozzle_change_process_%g", nozzle_diameter);
+    return buf;
+}
+
+bool IMSlider::add_nozzle_change(double nozzle_diameter, const std::string &process, int tick)
+{
+    if (tick < 0) {
+        if (m_selection == ssUndef) return false;
+        tick = m_selection == ssLower ? m_lower_value : m_higher_value;
+    }
+    if (const auto it = m_ticks.ticks.find(TickCode{ tick }); it != m_ticks.ticks.end()) {
+        if (it->type != NozzleChange)
+            return false;
+        m_ticks.ticks.erase(it);
+    }
+    TickCode code{ tick, NozzleChange, 1 };
+    code.nozzle_diameter = nozzle_diameter;
+    code.process         = process;
+    if (!process.empty())
+        if (const Preset *preset = wxGetApp().preset_bundle->prints.find_preset(process, false))
+            code.settings = nozzle_change_settings(preset->config);
+    m_ticks.ticks.emplace(std::move(code));
+    post_ticks_changed_event(NozzleChange);
+    return true;
+}
+
+void IMSlider::open_nozzle_change_dialog(const TickCode *tick)
+{
+    // The process presets of this printer and the user's own, which may have been made for another of its nozzles.
+    m_nozzle_change_processes.clear();
+    for (const Preset &preset : wxGetApp().preset_bundle->prints.get_presets())
+        if (preset.is_visible && !preset.is_default && (preset.is_compatible || preset.is_user()))
+            m_nozzle_change_processes.push_back(preset.name);
+
+    const std::vector<double> sizes = nozzle_change_sizes();
+    double diameter = tick != nullptr ? tick->nozzle_diameter : 0.;
+    if (diameter <= 0.)
+        if (const auto *printer_nozzles = wxGetApp().preset_bundle->printers.get_edited_preset().config.option<ConfigOptionFloats>("nozzle_diameter"))
+            diameter = printer_nozzles->get_at(0);
+    m_nozzle_change_diameter_idx = 0;
+    for (int i = 0; i < int(sizes.size()); ++ i)
+        if (std::abs(sizes[i] - diameter) < std::abs(sizes[m_nozzle_change_diameter_idx] - diameter))
+            m_nozzle_change_diameter_idx = i;
+
+    const std::string process = tick != nullptr ? tick->process : wxGetApp().app_config->get(nozzle_change_process_key(sizes[m_nozzle_change_diameter_idx]));
+    const auto it = std::find(m_nozzle_change_processes.begin(), m_nozzle_change_processes.end(), process);
+    m_nozzle_change_process_idx = it == m_nozzle_change_processes.end() ? 0 : int(it - m_nozzle_change_processes.begin()) + 1;
+    m_show_nozzle_change_window = true;
 }
 
 void IMSlider::delete_tick(const TickCode& tick) {
@@ -707,6 +780,10 @@ void IMSlider::draw_custom_label_block(const ImVec2 anchor, Type type)
     case Custom:
         label = _L("Custom");
         break;
+    case NozzleChange:
+        // TRN Short label of a nozzle change on the layer slider.
+        label = _L("Nozzle");
+        break;
     case Unknown:
         break;
     default:
@@ -787,7 +864,7 @@ void IMSlider::draw_ticks(const ImRect& slideable_region) {
         ImGui::RenderFrame(tick_right.Min, tick_right.Max, tick_clr, false);
 
         //draw pause icon
-        if (tick_it->type == PausePrint) {
+        if (tick_it->type == PausePrint || tick_it->type == NozzleChange) {
             ImTextureID pause_icon_id = m_pause_icon_id;
             ImVec2      icon_pos     = ImVec2(slideable_region.GetCenter().x + icon_offset.x, tick_pos - icon_offset.y);
             button_with_pos(pause_icon_id, icon_size, icon_pos);
@@ -865,6 +942,11 @@ void IMSlider::show_tooltip(const TickCode& tick){
         break;
     case CustomGCode::Custom:
         show_tooltip(time_str + _u8L("Custom G-code:") + " \"" + tick.extra + "\"");
+        break;
+    case CustomGCode::NozzleChange:
+        show_tooltip(time_str + (tick.process.empty() ?
+            format(_u8L("Pause after this layer to change to a %1% mm nozzle.\nThe layers above keep the plate's process."), tick.nozzle_diameter) :
+            format(_u8L("Pause after this layer to change to a %1% mm nozzle.\nThe layers above use the process \"%2%\"."), tick.nozzle_diameter, tick.process)));
         break;
     default:
         break;
@@ -1491,6 +1573,93 @@ void IMSlider::render_go_to_layer_dialog()
     imgui.pop_menu_style();
 }
 
+void IMSlider::render_nozzle_change_dialog()
+{
+    const std::string title = _u8L("Nozzle Change");
+    if (m_show_nozzle_change_window)
+        ImGui::OpenPopup(title.c_str());
+
+    ImGuiWrapper& imgui = *wxGetApp().imgui();
+    ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    imgui.push_menu_style(m_scale);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20, 10) * m_scale);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 12.f * m_scale);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10, 3) * m_scale);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10, 7) * m_scale);
+    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, m_is_dark ? ImVec4(54 / 255.0f, 54 / 255.0f, 60 / 255.0f, 1.00f) : ImVec4(245 / 255.0f, 245 / 255.0f, 245 / 255.0f, 1.00f));
+    ImGui::GetCurrentContext()->DimBgRatio = 1.0f;
+    const int windows_flag = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize |
+                             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+    if (ImGui::BeginPopupModal(title.c_str(), NULL, windows_flag)) {
+        const std::vector<double> sizes = nozzle_change_sizes();
+        m_nozzle_change_diameter_idx = std::clamp(m_nozzle_change_diameter_idx, 0, int(sizes.size()) - 1);
+        const auto size_label = [](double d) { return format("%1% mm", d); };
+        const std::string keep_process = _u8L("Keep the plate's process");
+        const auto process_label = [this, &keep_process](int idx) {
+            return idx <= 0 || idx > int(m_nozzle_change_processes.size()) ? keep_process : m_nozzle_change_processes[idx - 1];
+        };
+
+        imgui.text(_u8L("The print pauses after this layer so that you can swap the nozzle.\nThe layers above are sliced for the new nozzle with:"));
+        const float combo_x     = ImGui::GetCursorPosX() + std::max(ImGui::CalcTextSize(_u8L("Nozzle diameter").c_str()).x, ImGui::CalcTextSize(_u8L("Process").c_str()).x) + 2 * ImGui::GetStyle().ItemSpacing.x;
+        const float combo_width = 300.f * m_scale;
+
+        ImGui::AlignTextToFramePadding();
+        imgui.text(_u8L("Nozzle diameter"));
+        ImGui::SameLine(combo_x);
+        ImGui::SetNextItemWidth(combo_width);
+        if (ImGui::BeginCombo("##nozzle_change_diameter", size_label(sizes[m_nozzle_change_diameter_idx]).c_str())) {
+            for (int i = 0; i < int(sizes.size()); ++ i)
+                if (ImGui::Selectable(size_label(sizes[i]).c_str(), i == m_nozzle_change_diameter_idx) && i != m_nozzle_change_diameter_idx) {
+                    m_nozzle_change_diameter_idx = i;
+                    // Offer the process last used with this nozzle.
+                    const std::string remembered = wxGetApp().app_config->get(nozzle_change_process_key(sizes[i]));
+                    const auto it = std::find(m_nozzle_change_processes.begin(), m_nozzle_change_processes.end(), remembered);
+                    if (it != m_nozzle_change_processes.end())
+                        m_nozzle_change_process_idx = int(it - m_nozzle_change_processes.begin()) + 1;
+                }
+            ImGui::EndCombo();
+        }
+
+        ImGui::AlignTextToFramePadding();
+        imgui.text(_u8L("Process"));
+        ImGui::SameLine(combo_x);
+        ImGui::SetNextItemWidth(combo_width);
+        if (ImGui::BeginCombo("##nozzle_change_process", process_label(m_nozzle_change_process_idx).c_str())) {
+            for (int i = 0; i <= int(m_nozzle_change_processes.size()); ++ i)
+                if (ImGui::Selectable(process_label(i).c_str(), i == m_nozzle_change_process_idx))
+                    m_nozzle_change_process_idx = i;
+            ImGui::EndCombo();
+        }
+
+        ImGui::NewLine();
+        ImGui::SameLine(ImGui::GetStyle().WindowPadding.x * 14);
+        imgui.push_confirm_button_style();
+        if (imgui.bbl_button(_L("OK"))) {
+            const double      diameter = sizes[m_nozzle_change_diameter_idx];
+            const std::string process  = m_nozzle_change_process_idx > 0 ? process_label(m_nozzle_change_process_idx) : std::string();
+            wxGetApp().app_config->set(nozzle_change_process_key(diameter), process);
+            add_nozzle_change(diameter, process);
+            m_show_nozzle_change_window = false;
+            ImGui::CloseCurrentPopup();
+        }
+        imgui.pop_confirm_button_style();
+
+        ImGui::SameLine();
+        imgui.push_cancel_button_style();
+        if (imgui.bbl_button(_L("Cancel")) || ImGui::IsKeyDown(ImGui::GetKeyIndex(ImGuiKey_Escape))) {
+            m_show_nozzle_change_window = false;
+            ImGui::CloseCurrentPopup();
+        }
+        imgui.pop_cancel_button_style();
+
+        ImGui::EndPopup();
+    }
+    ImGui::PopStyleVar(4);
+    ImGui::PopStyleColor();
+    imgui.pop_menu_style();
+}
+
 void IMSlider::render_menu() {
     if (!m_menu_enable)
         return;
@@ -1515,6 +1684,7 @@ void IMSlider::render_menu() {
     ImGuiWrapper::pop_menu_style();
 
     render_input_custom_gcode(custom_code);
+    render_nozzle_change_dialog();
     render_go_to_layer_dialog();
 }
 
@@ -1534,6 +1704,11 @@ void IMSlider::render_add_menu()
                 add_code_as_tick(PausePrint);
             }
             if (hovered) { show_tooltip(_u8L("Insert a pause command at the beginning of this layer.")); }
+
+            if (menu_item_with_icon(_u8L("Add Nozzle Change").c_str(), "", ImVec2(0, 0), 0, false, menu_item_enable, &hovered)) {
+                open_nozzle_change_dialog(nullptr);
+            }
+            if (hovered) { show_tooltip(_u8L("Pause after this layer to swap the nozzle by hand, and slice the layers above for the new nozzle.")); }
 
 
             if (menu_item_with_icon(_u8L("Add Custom G-code").c_str(), "", ImVec2(0, 0), 0, false, menu_item_enable, &hovered)) {
@@ -1586,6 +1761,14 @@ void IMSlider::render_edit_menu(const TickCode& tick)
         {
         case CustomGCode::PausePrint:
             if (menu_item_with_icon(_u8L("Delete Pause").c_str(), "")) {
+                delete_tick(tick);
+            }
+            break;
+        case CustomGCode::NozzleChange:
+            if (menu_item_with_icon(_u8L("Edit Nozzle Change").c_str(), "")) {
+                open_nozzle_change_dialog(&tick);
+            }
+            if (menu_item_with_icon(_u8L("Delete Nozzle Change").c_str(), "")) {
                 delete_tick(tick);
             }
             break;

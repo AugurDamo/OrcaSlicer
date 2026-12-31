@@ -5795,7 +5795,17 @@ namespace ProcessLayer
             }
             else {
 #endif
-                if (gcode_type == CustomGCode::PausePrint) // Pause print
+                if (gcode_type == CustomGCode::NozzleChange) // Manual nozzle swap
+                {
+                    // Shown as a pause in the preview, where the print stops for the swap.
+                    gcode += ";" + GCodeProcessor::reserved_tag(GCodeProcessor::ETags::Pause_Print) + "\n";
+                    char buf[64];
+                    std::snprintf(buf, sizeof(buf), "%.2f", custom_gcode->nozzle_diameter);
+                    gcode += std::string("; Nozzle change to ") + buf + " mm\n";
+                    gcode += std::string("M117 Change nozzle to ") + buf + " mm\n";
+                    gcode += gcodegen.placeholder_parser_process("machine_pause_gcode", config.machine_pause_gcode, current_extruder_id) + "\n";
+                }
+                else if (gcode_type == CustomGCode::PausePrint) // Pause print
                 {
                     // add tag for processor
                     gcode += ";" + GCodeProcessor::reserved_tag(GCodeProcessor::ETags::Pause_Print) + "\n";

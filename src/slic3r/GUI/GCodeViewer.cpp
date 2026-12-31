@@ -6124,6 +6124,7 @@ void GCodeViewer::render_legend(float &legend_height, int canvas_width, int canv
         std::string cgcode_template_str= _u8L("Template");
         std::string cgcode_toolchange_str = _u8L("Tool Change");
         std::string cgcode_custom_str = _u8L("Custom");
+        std::string cgcode_nozzle_change_str = _u8L("Nozzle Change");
         std::string cgcode_unknown_str = _u8L("Unknown");
 
         // Get longest String
@@ -6132,7 +6133,8 @@ void GCodeViewer::render_legend(float &legend_height, int canvas_width, int canv
                                                        std::max(ImGui::CalcTextSize(cgcode_template_str.c_str()).x,
                                                                 std::max(ImGui::CalcTextSize(cgcode_toolchange_str.c_str()).x,
                                                                          std::max(ImGui::CalcTextSize(cgcode_custom_str.c_str()).x,
-                                                                                  ImGui::CalcTextSize(cgcode_unknown_str.c_str()).x))))
+                                                                                  std::max(ImGui::CalcTextSize(cgcode_nozzle_change_str.c_str()).x,
+                                                                                           ImGui::CalcTextSize(cgcode_unknown_str.c_str()).x)))))
 
         );
 
@@ -6159,6 +6161,7 @@ void GCodeViewer::render_legend(float &legend_height, int canvas_width, int canv
             case CustomGCode::Template: imgui.text(cgcode_template_str); break;
             case CustomGCode::ToolChange: imgui.text(cgcode_toolchange_str); break;
             case CustomGCode::Custom: imgui.text(cgcode_custom_str); break;
+            case CustomGCode::NozzleChange: imgui.text(cgcode_nozzle_change_str); break;
             default: imgui.text(cgcode_unknown_str); break;
             }
             ImGui::SameLine(max_len);

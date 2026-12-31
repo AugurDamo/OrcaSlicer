@@ -58,6 +58,7 @@
 #include "IMEXHelpers.hpp"
 #include "IMEXZones.hpp"
 #include "Print.hpp"
+#include "NozzleChanges.hpp"
 #include "BoundingBox.hpp"
 #include "Brim.hpp"
 #include "ClipperUtils.hpp"
@@ -2230,6 +2231,10 @@ StringObjectException Print::validate(std::vector<StringObjectException> *warnin
     std::vector<unsigned int> extruders = this->extruders();
     unsigned int nozzles = m_config.nozzle_diameter.size();
 
+    // ToolOrdering places custom G-codes for layer by layer printing only, so a nozzle swap would be lost.
+    if (m_config.print_sequence == PrintSequence::ByObject && has_nozzle_changes(m_model.get_curr_plate_custom_gcodes()))
+        return { L("Nozzle changes on the layer slider need the objects printed layer by layer."), nullptr, "print_sequence" };
+
     if (m_objects.empty())
         return {std::string()};
 
@@ -2987,7 +2992,7 @@ StringObjectException Print::validate(std::vector<StringObjectException> *warnin
             for (const PrintRegion &region : object->all_regions()) {
                 const auto &bridge_width_opt = region.config().bridge_line_width;
                 for (FlowRole bridge_role : { frPerimeter, frInfill, frSolidInfill, frTopSolidInfill }) {
-                    const double nozzle_diameter = nozzle_diameter_for_filament(m_config, region.extruder(bridge_role), this->is_BBL_printer());
+                    const double nozzle_diameter = nozzle_diameter_for_region(m_config, region.config(), region.extruder(bridge_role), this->is_BBL_printer());
                     const double bridge_width    = bridge_width_opt.get_abs_value(nozzle_diameter);
                     if (bridge_width <= 0.)
                         continue;

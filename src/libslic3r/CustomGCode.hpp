@@ -22,6 +22,10 @@ enum Type
     Template,
     Custom,
     Unknown,
+    // A manual nozzle swap on a single hotend: the print pauses after the layer at print_z,
+    // and the layers above are sliced for the nozzle and process settings the item names.
+    // Appended last, because 3MF projects store the type as its number.
+    NozzleChange,
 };
 
 struct Item
@@ -33,7 +37,10 @@ struct Item
                (rhs.type      == this->type       ) &&
                (rhs.extruder  == this->extruder   ) &&
                (rhs.color     == this->color      ) &&
-               (rhs.extra     == this->extra      );
+               (rhs.extra     == this->extra      ) &&
+               (rhs.nozzle_diameter == this->nozzle_diameter) &&
+               (rhs.process   == this->process    ) &&
+               (rhs.settings  == this->settings   );
     }
     bool operator!=(const Item& rhs) const { return ! (*this == rhs); }
     
@@ -47,6 +54,12 @@ struct Item
     std::string extra;      // this field is used for the extra data like :
                             // - G-code text for the Type::Custom 
                             // - message text for the Type::PausePrint
+    // Type::NozzleChange only: the nozzle printing the layers above print_z, the name of the process
+    // preset chosen for it (empty keeps the plate's process), and that preset's settings as
+    // "key = value" lines, so that a project slices the same where the preset is missing.
+    double      nozzle_diameter { 0. };
+    std::string process;
+    std::string settings;
     void from_json(const nlohmann::json& j);
 };
 

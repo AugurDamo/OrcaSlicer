@@ -3481,7 +3481,13 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                             type = static_cast<CustomGCode::Type>(tree.get<int>("<xmlattr>.type"));
                             extra = tree.get<std::string>("<xmlattr>.extra");
                         }
-                        m_model->plates_custom_gcodes[plate_id - 1].gcodes.push_back(CustomGCode::Item{ print_z, type, extruder, color, extra });
+                        CustomGCode::Item item{ print_z, type, extruder, color, extra };
+                        if (type == CustomGCode::NozzleChange) {
+                            item.nozzle_diameter = tree.get<double>("<xmlattr>.nozzle_diameter", 0.);
+                            item.process         = tree.get<std::string>("<xmlattr>.process", "");
+                            item.settings        = tree.get<std::string>("<xmlattr>.settings", "");
+                        }
+                        m_model->plates_custom_gcodes[plate_id - 1].gcodes.push_back(std::move(item));
                     }
                 }
             };
@@ -9184,10 +9190,15 @@ bool _BBS_3MF_Exporter::_add_custom_gcode_per_print_z_file_to_archive(mz_zip_arc
                 code_tree.put("<xmlattr>.extruder", code.extruder);
                 code_tree.put("<xmlattr>.color", code.color);
                 code_tree.put("<xmlattr>.extra", code.extra);
+                if (code.type == CustomGCode::NozzleChange) {
+                    code_tree.put("<xmlattr>.nozzle_diameter", code.nozzle_diameter);
+                    code_tree.put("<xmlattr>.process", code.process);
+                    code_tree.put("<xmlattr>.settings", code.settings);
+                }
 
                 //BBS
                 std::string gcode = //code.type == CustomGCode::ColorChange ? config->opt_string("color_change_gcode")    :
-                    code.type == CustomGCode::PausePrint ? config->opt_string("machine_pause_gcode") :
+                    code.type == CustomGCode::PausePrint || code.type == CustomGCode::NozzleChange ? config->opt_string("machine_pause_gcode") :
                     code.type == CustomGCode::Template ? config->opt_string("template_custom_gcode") :
                     code.type == CustomGCode::ToolChange ? "tool_change" : code.extra;
                 code_tree.put("<xmlattr>.gcode", gcode);

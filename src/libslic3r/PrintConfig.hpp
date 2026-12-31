@@ -1508,6 +1508,7 @@ PRINT_CONFIG_CLASS_DEFINE(
     ((ConfigOptionFloatOrPercent,       range_spiral_max_xy_smoothing))
     ((ConfigOptionFloat,                range_spiral_starting_flow_ratio))
     ((ConfigOptionFloat,                range_spiral_finishing_flow_ratio))
+    ((ConfigOptionFloat,                range_nozzle_diameter))
     ((ConfigOptionFloat,                bridge_angle))
     ((ConfigOptionFloat,                internal_bridge_angle)) // ORCA: Internal bridge angle override
     ((ConfigOptionBool,                 relative_bridge_angle)) // ORCA: Relative bridge angle flag
@@ -2842,6 +2843,9 @@ static bool has_zero_flush_volume_for_used_filaments(const std::vector<T> &fv_ma
 size_t get_extruder_index(const GCodeConfig& config, unsigned int filament_id);
 
 double nozzle_diameter_for_filament(const PrintConfig& config, int filament_id, bool is_bbl_printer);
+// The nozzle printing a region's extrusions with filament_id: the one a nozzle change put on for the
+// region's layers (range_nozzle_diameter), else the one nozzle_diameter_for_filament() names.
+double nozzle_diameter_for_region(const PrintConfig& config, const PrintRegionConfig& region_config, int filament_id, bool is_bbl_printer);
 // Height-range modifier: layer Z inside [min, max), matching slice_volume band selection.
 inline bool layer_z_in_height_range(double z, const std::pair<coordf_t, coordf_t> &layer_height_range)
 {

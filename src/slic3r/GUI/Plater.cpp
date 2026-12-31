@@ -179,6 +179,7 @@
 #include "libslic3r/Format/bbs_3mf.hpp"
 #include "libslic3r/GCode/ThumbnailData.hpp"
 #include "libslic3r/Model.hpp"
+#include "libslic3r/NozzleChanges.hpp"
 #include "libslic3r/SLA/SupportPoint.hpp"
 #include "libslic3r/SLA/ReprojectPointsOnMesh.hpp"
 #include "libslic3r/Polygon.hpp"
@@ -385,6 +386,19 @@ wxDEFINE_EVENT(EVT_NOTICE_FULL_SCREEN_CHANGED, IntEvent);
 #define PRINTER_PANEL_SIZE (    wxSize(70, 60)) // ORCA
 #define PRINTER_PANEL_RADIUS (6) // ORCA
 #define BTN_SYNC_SIZE (wxSize(FromDIP(96), FromDIP(98)))
+
+// A nozzle change on the layer slider keeps the settings of the process preset it names, so that a project slices
+// the same where that preset is missing. Where the preset is here, its saved settings are taken again, so that
+// editing the preset reaches the nozzle change.
+static void refresh_nozzle_change_settings(Model &model)
+{
+    const PresetCollection &prints = wxGetApp().preset_bundle->prints;
+    for (auto &[plate_index, custom_gcodes] : model.plates_custom_gcodes)
+        for (CustomGCode::Item &item : custom_gcodes.gcodes)
+            if (item.type == CustomGCode::NozzleChange && !item.process.empty())
+                if (const Preset *preset = prints.find_preset(item.process, false))
+                    item.settings = nozzle_change_settings(preset->config);
+}
 
 static std::string get_diameter_string(float diameter)
 {
@@ -8403,7 +8417,8 @@ Plater::priv::priv(Plater *q, MainFrame *main_frame)
             model.plates_custom_gcodes[model.curr_plate_index] = preview->get_canvas3d()->get_gcode_viewer().get_layers_slider()->GetTicksValues();
 
             // BBS set to invalid state only
-            if (tick_event_type == CustomGCode::Type::ToolChange || tick_event_type == CustomGCode::Type::Custom || tick_event_type == CustomGCode::Type::Template || tick_event_type == CustomGCode::Type::PausePrint) {
+            if (tick_event_type == CustomGCode::Type::ToolChange || tick_event_type == CustomGCode::Type::Custom || tick_event_type == CustomGCode::Type::Template || tick_event_type == CustomGCode::Type::PausePrint ||
+                tick_event_type == CustomGCode::Type::NozzleChange) {
                 PartPlate *plate = this->q->get_partplate_list().get_curr_plate();
                 if (plate) {
                     plate->update_slice_result_valid_state(false);
@@ -11961,6 +11976,7 @@ unsigned int Plater::priv::update_background_process(bool force_validation, bool
 
     Print::ApplyStatus invalidated;
     const auto& preset_bundle = wxGetApp().preset_bundle;
+    refresh_nozzle_change_settings(this->model);
     if (preset_bundle->get_printer_extruder_count() > 1) {
         PartPlate* cur_plate = background_process.get_current_plate();
         std::vector<int> f_maps = cur_plate->get_real_filament_maps(preset_bundle->project_config);
@@ -23675,6 +23691,7 @@ void Plater::apply_background_progress()
     const auto& preset_bundle = wxGetApp().preset_bundle;
     //always apply the current plate's print
     Print::ApplyStatus invalidated;
+    refresh_nozzle_change_settings(this->model());
     if (preset_bundle->get_printer_extruder_count() > 1) {
         std::vector<int> f_maps = part_plate->get_real_filament_maps(preset_bundle->project_config);
         std::vector<int> f_volume_maps = part_plate->get_filament_volume_maps();
